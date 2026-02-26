@@ -1,0 +1,95 @@
+version: "3.8"
+
+networks:
+  spark-hadoop-net:
+    driver: bridge
+
+services:
+  # ------------------------------------
+  # Hadoop HDFS Components
+  # ------------------------------------
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    restart: always
+    volumes:
+      - ./hadoop_config/core-site.xml:/etc/hadoop/core-site.xml
+      - ./hadoop_config/hdfs-site.xml:/etc/hadoop/hdfs-site.xml
+    ports:
+      - "9870:9870" # HDFS Web UI
+      - "9000:9000" # HDFS RPC
+    environment:
+      - CLUSTER_NAME=local-spark-cluster
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_replication=1
+    networks:
+      - spark-hadoop-net
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    hostname: datanode
+    restart: always
+    depends_on:
+      - namenode
+    volumes:
+      - ./hadoop_config/core-site.xml:/etc/hadoop/core-site.xml
+      - ./hadoop_config/hdfs-site.xml:/etc/hadoop/hdfs-site.xml
+    ports:
+      - "9864:9864"
+      - "9866:9866"
+      - "9867:9867"
+    environment:
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_replication=1
+    networks:
+      - spark-hadoop-net
+
+  # ------------------------------------
+  # Custom Apache Spark Components
+  # ------------------------------------
+  spark-master:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: spark-master
+    hostname: spark-master
+    volumes:
+      - ./hadoop_config/core-site.xml:/opt/spark/conf/core-site.xml
+      - ./hadoop_config/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml
+      - ./spark_config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf
+    ports:
+      - "8080:8080" # Spark Master Web UI
+      - "7077:7077" # Spark Master RPC
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host spark-master
+    networks:
+      - spark-hadoop-net
+    environment:
+      - PYSPARK_PYTHON=/usr/bin/python3
+      - HADOOP_USER_NAME=root
+    depends_on:
+      - namenode
+
+  spark-worker:
+    build:
+      context: ./spark
+      dockerfile: Dockerfile
+    container_name: spark-worker
+    depends_on:
+      - spark-master
+      - namenode
+      - datanode
+    volumes:
+      - ./hadoop_config/core-site.xml:/opt/spark/conf/core-site.xml
+      - ./hadoop_config/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml
+      - ./spark_config/spark-defaults.conf:/opt/spark/conf/spark-defaults.conf
+    ports:
+      - "8081:8081" # Spark Worker Web UI
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077
+    environment:
+      - SPARK_WORKER_CORES=2
+      - SPARK_WORKER_MEMORY=4g
+      - PYSPARK_PYTHON=/usr/bin/python3
+      - HADOOP_USER_NAME=root
+    networks:
+      - spark-hadoop-net

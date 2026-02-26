@@ -1,0 +1,1 @@
+Host Configuration: Add 127.0.0.1 spark-master namenode datanode to your Windows hosts file.
